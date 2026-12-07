@@ -23,7 +23,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 APP_ID = "fnos-sync-unofficial"
 APP_NAME = "飞牛同步（非官方）"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.2"
 USER_AGENT = "fnos-sync-unofficial/%s (Linux; ARM64; Kylin/UOS)" % APP_VERSION
 
 #: 写入临时文件时使用的前缀，同步时会自动忽略

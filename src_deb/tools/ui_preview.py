@@ -18,7 +18,7 @@ sys.path.insert(0, str(PROJECT / "src"))
 sys.path.insert(0, str(PROJECT / "build" / "pylibs"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt5.QtWidgets import QApplication  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QTabWidget  # noqa: E402
 
 from fnos_sync.gui.qt_app import MainWindow, SettingsDialog, STYLE, TaskDialog, make_app_icon  # noqa: E402
 
@@ -174,6 +174,21 @@ def main() -> int:
         }
     )
     save(dialog, "ui-task-dialog.png")
+
+    dialog2 = TaskDialog(
+        {
+            "name": "设计素材",
+            "local_path": "/home/alice/Projects/assets",
+            "remote_path": "/团队共享/设计素材",
+            "mode": "two-way",
+            "upload_bps": 2 * 1024 * 1024,
+            "download_bps": 500000,
+        }
+    )
+    tabs = dialog2.findChild(QTabWidget)
+    if tabs is not None:
+        tabs.setCurrentIndex(1)
+    save(dialog2, "ui-task-sync.png")
 
     settings = SettingsDialog(api)
     save(settings, "ui-settings.png")

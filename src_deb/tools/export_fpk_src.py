@@ -11,6 +11,10 @@ PROJECT = Path(__file__).resolve().parents[1]
 SRC = PROJECT / "server" / "fnos-sync-agent"
 STAGE = PROJECT / "build" / "fpk-src"
 OUT = PROJECT / "dist"
+VERSION = "1.0.6"
+for _line in (SRC / "manifest").read_text(encoding="utf-8").splitlines():
+    if _line.strip().startswith("version"):
+        VERSION = _line.split("=", 1)[1].strip()
 
 README = PROJECT / "server" / "fpk-src-readme.md"
 BUILD = PROJECT / "server" / "build-fpk.sh"
@@ -62,11 +66,11 @@ def main() -> int:
             script.chmod(0o755)
 
     OUT.mkdir(parents=True, exist_ok=True)
-    tar_path = OUT / "sync-checksum-service-1.0.5-fpk-src.tar.gz"
+    tar_path = OUT / f"sync-checksum-service-{VERSION}-fpk-src.tar.gz"
     with tarfile.open(tar_path, "w:gz", compresslevel=9) as tar:
         for path in sorted(STAGE.rglob("*")):
             rel = path.relative_to(STAGE).as_posix()
-            arc = "sync-checksum-service-1.0.5-fpk-src/" + rel
+            arc = f"sync-checksum-service-{VERSION}-fpk-src/" + rel
             info = tarfile.TarInfo(arc)
             info.uid = info.gid = 0
             info.uname = info.gname = "root"
@@ -83,11 +87,11 @@ def main() -> int:
             info.type = tarfile.REGTYPE
             tar.addfile(info, __import__("io").BytesIO(data))
 
-    zip_path = OUT / "sync-checksum-service-1.0.5-fpk-src.zip"
+    zip_path = OUT / f"sync-checksum-service-{VERSION}-fpk-src.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(STAGE.rglob("*")):
             rel = path.relative_to(STAGE).as_posix()
-            arc = "sync-checksum-service-1.0.5-fpk-src/" + rel
+            arc = f"sync-checksum-service-{VERSION}-fpk-src/" + rel
             if path.is_dir():
                 zf.writestr(arc + "/", b"")
                 continue

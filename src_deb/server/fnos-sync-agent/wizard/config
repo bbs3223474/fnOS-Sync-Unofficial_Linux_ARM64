@@ -1,15 +1,21 @@
 [
   {
-    "stepTitle": "修改访问令牌",
+    "stepTitle": "修改令牌与端口",
     "items": [
       {
         "type": "tips",
-        "helpText": "留空表示保持现有令牌不变。支持字母、数字和常见符号（不含空格），长度 8-64 位。修改后客户端也需要同步更新。"
+        "helpText": "两项都留空表示保持不变。令牌支持字母、数字和常见符号（不含空格），长度 8-64 位；端口范围 1024-65535。修改并保存后服务会自动重启，客户端也需要同步更新。"
       },
       {
         "type": "password",
         "field": "wizard_token",
-        "label": "新访问令牌",
+        "label": "新访问令牌（留空不变）",
+        "initValue": ""
+      },
+      {
+        "type": "text",
+        "field": "wizard_port",
+        "label": "新服务端口（留空不变）",
         "initValue": ""
       }
     ]

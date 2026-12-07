@@ -421,6 +421,8 @@ class SyncDaemon:
                     "agent_root": task.agent_root,
                     "keep_versions": task.keep_versions,
                     "bandwidth_kbps": task.bandwidth_kbps,
+                    "upload_bps": task.upload_bps,
+                    "download_bps": task.download_bps,
                     "running": bool(running.get(task.id)),
                     "progress": progress.get(task.id, {}),
                     "last_run": state.get("last_run", 0),

@@ -453,6 +453,48 @@ class ScheduleEditor(QWidget):
 
 
 # --------------------------------------------------------------------------
+# 限速编辑器（数值 + 单位）
+# --------------------------------------------------------------------------
+class LimitEditor(QWidget):
+    UNITS = [("KB/s", 1024), ("MB/s", 1024 * 1024), ("kbps", 125), ("Mbps", 125000)]
+
+    def __init__(self, bps: int = 0, parent=None):
+        super().__init__(parent)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.value = QSpinBox()
+        self.value.setRange(0, 1000000)
+        self.value.setSpecialValueText("不限")
+        self.unit = QComboBox()
+        for label, _factor in self.UNITS:
+            self.unit.addItem(label)
+        row.addWidget(self.value, 1)
+        row.addWidget(self.unit)
+        self.set_bps(int(bps or 0))
+
+    def set_bps(self, bps: int) -> None:
+        bps = max(0, int(bps or 0))
+        if bps <= 0:
+            self.value.setValue(0)
+            self.unit.setCurrentIndex(0)
+            return
+        for index in (1, 0, 3, 2):
+            label, factor = self.UNITS[index]
+            if bps % factor == 0:
+                self.unit.setCurrentIndex(index)
+                self.value.setValue(max(1, bps // factor))
+                return
+        self.unit.setCurrentIndex(0)
+        self.value.setValue(max(1, bps // 1024))
+
+    def bps(self) -> int:
+        if self.value.value() <= 0:
+            return 0
+        return int(self.value.value() * self.UNITS[self.unit.currentIndex()][1])
+
+
+# --------------------------------------------------------------------------
 # 任务编辑对话框
 # --------------------------------------------------------------------------
 class TaskDialog(QDialog):
@@ -531,13 +573,11 @@ class TaskDialog(QDialog):
         self.version_check.setChecked(bool(self._task.get("keep_versions", True)))
         sync_form.addRow("", self.version_check)
 
-        self.bandwidth_spin = QSpinBox()
-        self.bandwidth_spin.setRange(0, 1048576)
-        self.bandwidth_spin.setSingleStep(128)
-        self.bandwidth_spin.setSuffix(" KB/s")
-        self.bandwidth_spin.setSpecialValueText("不限速")
-        self.bandwidth_spin.setValue(int(self._task.get("bandwidth_kbps") or 0))
-        sync_form.addRow("传输限速", self.bandwidth_spin)
+        legacy_bps = int(self._task.get("bandwidth_kbps") or 0) * 1024
+        self.upload_limit = LimitEditor(int(self._task.get("upload_bps") or legacy_bps))
+        self.download_limit = LimitEditor(int(self._task.get("download_bps") or legacy_bps))
+        sync_form.addRow("上传限速", self.upload_limit)
+        sync_form.addRow("下载限速", self.download_limit)
 
         self.enabled_check = QCheckBox("启用该任务")
         self.enabled_check.setChecked(bool(self._task.get("enabled", True)))
@@ -644,7 +684,8 @@ class TaskDialog(QDialog):
             "max_size": self.max_size_spin.value() * 1024 * 1024,
             "delete_propagation": self.delete_check.isChecked(),
             "keep_versions": self.version_check.isChecked(),
-            "bandwidth_kbps": self.bandwidth_spin.value(),
+            "upload_bps": self.upload_limit.bps(),
+            "download_bps": self.download_limit.bps(),
             "enabled": self.enabled_check.isChecked(),
         }
         task = cfg.Task.from_dict(data)

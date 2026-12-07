@@ -69,6 +69,8 @@ def _default_task_dict() -> Dict[str, Any]:
         "enabled": True,
         "paused": False,
         "bandwidth_kbps": 0,
+        "upload_bps": 0,
+        "download_bps": 0,
         "keep_versions": True,
         "created_at": 0,
         "updated_at": 0,
@@ -122,6 +124,8 @@ class Task:
     enabled: bool = True
     paused: bool = False
     bandwidth_kbps: int = 0
+    upload_bps: int = 0
+    download_bps: int = 0
     keep_versions: bool = True
     created_at: float = 0.0
     updated_at: float = 0.0
@@ -153,6 +157,13 @@ class Task:
             task.bandwidth_kbps = max(0, int(task.bandwidth_kbps))
         except (TypeError, ValueError):
             task.bandwidth_kbps = 0
+        legacy = task.bandwidth_kbps * 1024
+        for field_name in ("upload_bps", "download_bps"):
+            try:
+                value = int(raw.get(field_name, legacy) or 0)
+            except (TypeError, ValueError):
+                value = legacy
+            setattr(task, field_name, max(0, min(1000000000, value)))
         task.delete_propagation = bool(task.delete_propagation)
         task.keep_versions = bool(task.keep_versions)
         task.enabled = bool(task.enabled)
@@ -186,6 +197,8 @@ class Task:
             "enabled": self.enabled,
             "paused": self.paused,
             "bandwidth_kbps": self.bandwidth_kbps,
+            "upload_bps": self.upload_bps,
+            "download_bps": self.download_bps,
             "keep_versions": self.keep_versions,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
@@ -218,6 +231,10 @@ class Task:
         if self.conflict not in CONFLICTS:
             errors.append("冲突处理策略无效")
         errors.extend(sync_schedule.validate(self.schedule))
+        if not (0 <= self.upload_bps <= 1000000000):
+            errors.append("上传限速超出范围")
+        if not (0 <= self.download_bps <= 1000000000):
+            errors.append("下载限速超出范围")
         if self.max_size and self.min_size > self.max_size:
             errors.append("文件大小下限不能大于上限")
         if self.agent_root and not self.agent_root.startswith("/"):

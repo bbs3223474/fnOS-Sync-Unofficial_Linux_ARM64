@@ -10,6 +10,6 @@
 
 __all__ = ["__version__", "APP_NAME", "APP_ID"]
 
-__version__ = "1.2.0"
+__version__ = "1.2.2"
 APP_NAME = "飞牛同步（非官方）"
 APP_ID = "fnos-sync-unofficial"

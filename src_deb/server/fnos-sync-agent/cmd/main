@@ -38,7 +38,6 @@ start_process() {
     ${RUN} "${PY}" "${APP}" \
         --config "${TRIM_PKGETC}/config.json" \
         --data "${TRIM_PKGVAR}" \
-        --port "${TRIM_SERVICE_PORT:-5123}" \
         --roots "${ROOTS}" >> "${LOG}" 2>&1 &
     sleep 1
     if running; then

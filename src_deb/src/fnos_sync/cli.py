@@ -362,6 +362,8 @@ def _task_from_args(args) -> cfg.Task:
             "schedule": sync_schedule.normalize(getattr(args, "schedule", None) or []),
             "delete_propagation": not args.no_delete_propagation,
             "bandwidth_kbps": args.bandwidth or 0,
+            "upload_bps": getattr(args, "upload_bps", None) or (args.bandwidth or 0) * 1024,
+            "download_bps": getattr(args, "download_bps", None) or (args.bandwidth or 0) * 1024,
             "keep_versions": not args.no_versions,
             "enabled": not args.disabled,
         }
@@ -694,7 +696,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--max-size", type=int, default=0, help="仅同步不大于该大小的文件（MB）")
     p_add.add_argument("--agent-root", default="", help="校验服务对应的 NAS 本地路径，如 /vol1/1002/图片")
     p_add.add_argument("--schedule", action="append", help="调度规则 空闲:间隔（分钟），可重复，如 5:60")
-    p_add.add_argument("--bandwidth", type=int, default=0, help="限速（KB/s，0 表示不限）")
+    p_add.add_argument("--bandwidth", type=int, default=0, help="上传和下载共用的限速（KB/s，0 表示不限）")
+    p_add.add_argument("--upload-bps", type=int, default=0, help="单独设置上传限速（字节/秒，0 表示不限）")
+    p_add.add_argument("--download-bps", type=int, default=0, help="单独设置下载限速（字节/秒，0 表示不限）")
     p_add.add_argument("--no-delete-propagation", action="store_true", help="不把删除操作同步到另一侧")
     p_add.add_argument("--no-versions", action="store_true", help="不保留本地历史版本")
     p_add.add_argument("--disabled", action="store_true", help="创建后暂不启用")

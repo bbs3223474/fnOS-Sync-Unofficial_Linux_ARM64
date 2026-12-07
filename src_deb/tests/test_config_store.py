@@ -70,6 +70,28 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(task.remote_path, "/x")
         self.assertEqual(task.name, "path")
 
+    def test_bandwidth_split_and_legacy(self) -> None:
+        legacy = cfg.Task.from_dict(
+            {"name": "a", "local_path": str(self.root), "remote_path": "/", "bandwidth_kbps": 100}
+        )
+        self.assertEqual(legacy.upload_bps, 100 * 1024)
+        self.assertEqual(legacy.download_bps, 100 * 1024)
+
+        split = cfg.Task.from_dict(
+            {
+                "name": "b",
+                "local_path": str(self.root),
+                "remote_path": "/",
+                "upload_bps": 0,
+                "download_bps": 2 * 1024 * 1024,
+            }
+        )
+        self.assertEqual(split.upload_bps, 0)
+        self.assertEqual(split.download_bps, 2 * 1024 * 1024)
+        roundtrip = cfg.Task.from_dict(split.to_dict())
+        self.assertEqual(roundtrip.upload_bps, 0)
+        self.assertEqual(roundtrip.download_bps, 2 * 1024 * 1024)
+
     def test_add_update_remove(self) -> None:
         config = cfg.AppConfig.load(self.path)
         task = cfg.Task.from_dict({"name": "a", "local_path": str(self.root), "remote_path": "/"})

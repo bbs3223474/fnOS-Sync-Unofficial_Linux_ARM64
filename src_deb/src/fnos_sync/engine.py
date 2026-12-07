@@ -83,6 +83,7 @@ class SyncResult:
     deleted_local: int = 0
     deleted_remote: int = 0
     conflicts: int = 0
+    moved: int = 0
     skipped: int = 0
     bytes_up: int = 0
     bytes_down: int = 0
@@ -96,7 +97,7 @@ class SyncResult:
 
     @property
     def changed(self) -> int:
-        return self.uploaded + self.downloaded + self.deleted_local + self.deleted_remote
+        return self.uploaded + self.downloaded + self.deleted_local + self.deleted_remote + self.moved
 
     def to_dict(self) -> Dict[str, object]:
         return {
@@ -111,6 +112,7 @@ class SyncResult:
             "deleted_local": self.deleted_local,
             "deleted_remote": self.deleted_remote,
             "conflicts": self.conflicts,
+            "moved": self.moved,
             "skipped": self.skipped,
             "bytes_up": self.bytes_up,
             "bytes_down": self.bytes_down,
@@ -252,15 +254,28 @@ class SyncEngine:
                 and entry.size == remote_manifest[rel].size
                 for rel, entry in local_manifest.items()
             )
-            if needs_exact:
+            move_candidates = (
+                any(rel not in local_manifest for rel in baseline if baseline[rel].kind != "dir")
+                and any(rel not in baseline for rel, ent in local_manifest.items() if ent.kind == "file")
+            ) or (
+                any(rel not in remote_manifest for rel in baseline if baseline[rel].kind != "dir")
+                and any(rel not in baseline for rel, ent in remote_manifest.items() if not ent.is_dir)
+            )
+            if needs_exact or move_candidates:
                 self._load_exact_hashes(task)
 
+            moved = self._detect_moves(
+                task, client, local_manifest, remote_manifest, baseline,
+                remote_root=remote_root, apply=not dry_run,
+            )
+            result.moved = moved
             ops, adopt = self.plan(task, local_manifest, remote_manifest, baseline)
             result.planned = {
                 "upload": sum(1 for op in ops if op.kind == OP_UPLOAD),
                 "download": sum(1 for op in ops if op.kind == OP_DOWNLOAD),
                 "delete_local": sum(1 for op in ops if op.kind == OP_DELETE_LOCAL),
                 "delete_remote": sum(1 for op in ops if op.kind == OP_DELETE_REMOTE),
+                "move": moved,
             }
             result.skipped = self._adopted_skipped
             total_files = sum(1 for op in ops if op.kind in (OP_UPLOAD, OP_DOWNLOAD))
@@ -276,7 +291,7 @@ class SyncEngine:
             if dry_run:
                 result.status = "dry-run"
                 result.message = (
-                    "预演：上传 %(upload)d，下载 %(download)d，删除本地 %(delete_local)d，删除 NAS %(delete_remote)d"
+                    "预演：上传 %(upload)d，下载 %(download)d，删除本地 %(delete_local)d，删除 NAS %(delete_remote)d，复用移动 %(move)d"
                     % result.planned
                 )
                 if result.skipped:
@@ -297,10 +312,11 @@ class SyncEngine:
             result.status = "partial" if result.errors else "ok"
             if result.status == "ok":
                 if result.changed:
-                    result.message = "同步完成：上传 %d、下载 %d、删除 %d" % (
+                    result.message = "同步完成：上传 %d、下载 %d、删除 %d、重命名/移动 %d" % (
                         result.uploaded,
                         result.downloaded,
                         result.deleted_local + result.deleted_remote,
+                        result.moved,
                     )
                     if result.skipped:
                         result.message += "，跳过 %d 个已存在文件" % result.skipped
@@ -483,6 +499,116 @@ class SyncEngine:
             return ""
         self.store.local_hash_set(task.id, rel, entry.size, entry.mtime_ns, digest)
         return digest
+
+    # ------------------------------------------------------------ 重命名/移动
+    def _detect_moves(
+        self,
+        task: cfg.Task,
+        client: WebDAVClient,
+        local: Dict[str, LocalEntry],
+        remote: Dict[str, Resource],
+        baseline: Dict[str, Baseline],
+        *,
+        remote_root: str,
+        apply: bool,
+    ) -> int:
+        """用 MD5 识别改名/移动，优先用 WebDAV MOVE 或本地 rename。
+
+        只处理内容完全一致、且另一侧原路径自上次同步后未被修改的情况；
+        无法确认 MD5 时不做猜测，退回普通删除+传输。
+        """
+        if not self._exact_hashes:
+            return 0
+        moved = 0
+
+        # 本地改名/移动：本地 A 消失、B 新增；NAS 的 A 仍未变。
+        candidates: Dict[tuple, list] = {}
+        for rel, base in baseline.items():
+            if base.kind == "dir" or rel in local or rel not in remote:
+                continue
+            entry = remote[rel]
+            if entry.is_dir or self._remote_changed(entry, base):
+                continue
+            digest = self._exact_hashes.get(rel)
+            if digest:
+                candidates.setdefault((entry.size, digest), []).append(rel)
+
+        for rel in sorted(local):
+            entry = local[rel]
+            if rel in baseline or rel in remote or entry.kind != "file":
+                continue
+            digest = self._local_md5(task, rel, entry)
+            bucket = candidates.get((entry.size, digest))
+            if not bucket:
+                continue
+            old = bucket.pop(0)
+            source = util.join_remote(remote_root, old)
+            target = util.join_remote(remote_root, rel)
+            try:
+                if apply:
+                    # 目标可能位于新建目录中，WebDAV MOVE 要求父集合已存在
+                    parent = target.rsplit("/", 1)[0]
+                    if parent:
+                        client.makedirs(parent)
+                    client.move(source, target, overwrite=False)
+                    moved_entry = remote.pop(old)
+                    moved_entry.path = target
+                    moved_entry.display_name = rel.rsplit("/", 1)[-1]
+                    remote[rel] = moved_entry
+                else:
+                    remote.pop(old, None)
+                    remote[rel] = Resource(path=target, size=entry.size, mtime=entry.mtime)
+                moved += 1
+                self.log.info("复用重命名：NAS %s → %s", old, rel)
+            except WebDAVError as exc:
+                self.log.warning("NAS 重命名失败，改为普通传输：%s", exc)
+
+        # NAS 改名/移动：NAS 的 A 消失、B 新增；本地 A 仍未变。
+        local_candidates = []
+        for rel, base in baseline.items():
+            if base.kind == "dir" or rel in remote or rel not in local:
+                continue
+            entry = local[rel]
+            if entry.kind != "file" or self._local_changed(entry, base):
+                continue
+            local_candidates.append(rel)
+
+        for rel in sorted(remote):
+            entry = remote[rel]
+            if rel in baseline or rel in local or entry.is_dir:
+                continue
+            digest = self._exact_hashes.get(rel)
+            if not digest:
+                continue
+            matched = ""
+            for old in list(local_candidates):
+                old_entry = local.get(old)
+                if old_entry is None or old_entry.size != entry.size:
+                    continue
+                if self._local_md5(task, old, old_entry) == digest:
+                    matched = old
+                    break
+            if not matched:
+                continue
+            source = util.safe_local_path(Path(task.local_path), matched)
+            target = util.safe_local_path(Path(task.local_path), rel)
+            try:
+                if apply:
+                    util.ensure_dir(target.parent)
+                    os.replace(str(source), str(target))
+                    stat = target.stat()
+                    local.pop(matched, None)
+                    local[rel] = LocalEntry(kind="file", size=stat.st_size, mtime_ns=stat.st_mtime_ns)
+                else:
+                    local.pop(matched, None)
+                    local[rel] = LocalEntry(kind="file", size=entry.size, mtime_ns=int(entry.mtime * 1e9))
+                local_candidates.remove(matched)
+                moved += 1
+                self.log.info("复用重命名：本地 %s → %s", matched, rel)
+            except OSError as exc:
+                self.log.warning("本地重命名失败，改为普通传输：%s", exc)
+
+        return moved
 
     # ------------------------------------------------------------------ 计划
     def plan(
@@ -849,8 +975,8 @@ class SyncEngine:
 
     # ------------------------------------------------------------------ 执行
     def execute(self, task: cfg.Task, client: WebDAVClient, ops: List[SyncOp], result: SyncResult) -> None:
-        bucket_down = util.TokenBucket(task.bandwidth_kbps * 1024)
-        bucket_up = util.TokenBucket(task.bandwidth_kbps * 1024)
+        bucket_down = util.TokenBucket(task.download_bps)
+        bucket_up = util.TokenBucket(task.upload_bps)
         root = Path(task.local_path)
         remote_root = util.join_remote(self.config.server.root, task.remote_path)
 

@@ -16,9 +16,9 @@ fnOS NAS 文件同步客户端。功能对标飞牛官方「飞牛同步」桌�
 
 ```bash
 # 银河麒麟 / 统信 UOS（ARM64）
-sudo apt install ./fnos-sync-unofficial_1.2.0_arm64.deb
+sudo apt install ./fnos-sync-unofficial_1.2.2_arm64.deb
 # 或
-sudo dpkg -i fnos-sync-unofficial_1.2.0_arm64.deb && sudo apt -f install
+sudo dpkg -i fnos-sync-unofficial_1.2.2_arm64.deb && sudo apt -f install
 ```
 
 安装后：
@@ -60,7 +60,7 @@ fnos-sync-unofficial status
 fnOS 的 WebDAV 不提供内容哈希。安装 fpk 后，NAS 端可**按需**索引 MD5，
 客户端可逐文件精确比对，不再只靠大小/mtime 猜测：
 
-1. 应用中心 → 手动安装 `syncchecksum_1.0.5_all.fpk`；
+1. 应用中心 → 手动安装 `syncchecksum_1.0.6_all.fpk`；
 2. 设置访问令牌（8–64 位可见字符，不含空格）；
 3. 应用设置 → 授权目录，添加要校验的目录，例如 `/vol1/1002/图片`
    （文件管理 → 右键文件夹 → 详细信息 → 复制原始路径）；
@@ -87,8 +87,9 @@ fnos-sync-unofficial task reset <任务>   # 清除旧基线，重新精确比�
 - **冲突处理**：较新/本地/远端/两侧保留（冲突副本），可手动抉择。
 - **精细过滤**：通配符、目录规则、隐藏文件、大小上下限；加规则不误删对侧文件。
 - **可靠传输**：上传临时文件+MOVE，下载临时文件+原子替换；失败重试、断点续传。
+- **重命名/移动复用**：配置校验服务后，按 MD5 识别改名/移动，NAS 端用 WebDAV MOVE、本地用 rename，不再删除重传。
 - **本地历史版本**：覆盖/删除前备份，可配置份数与天数。
-- **限速**：按任务限制上下行带宽。
+- **独立限速**：上传、下载分别设置，可选 KB/s、MB/s、kbps、Mbps。
 - **多任务调度**：每任务独立规则、独立启停；任务编辑采用「基本 / 同步 / 过滤 / 调度」选项卡，支持**全局暂停**与**单任务暂停**。
 - **托盘常驻**：状态、立即同步、暂停全部、设置、退出。
 - **局域网发现**：`fnos-sync-unofficial discover`。
@@ -166,8 +167,8 @@ cp -a ~/.local/share/fnos-sync ~/.local/share/fnos-sync-unofficial
 
 ```bash
 python3 assets/make_icons.py          # 生成图标（需要 Pillow，仅构建期）
-python3 build_deb.py --arch arm64     # 产出 dist/fnos-sync-unofficial_1.2.0_arm64.deb
-python3 server/build_fpk.py           # 产出 dist/syncchecksum_1.0.5_all.fpk
+python3 build_deb.py --arch arm64     # 产出 dist/fnos-sync-unofficial_1.2.2_arm64.deb
+python3 server/build_fpk.py           # 产出 dist/syncchecksum_1.0.6_all.fpk
 ```
 
 `build_deb.py` 纯 Python 实现 ar + tar.gz 打包，打包后自校验 control 字段、
@@ -180,7 +181,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
 包含自研模拟版 fnOS WebDAV 服务器，覆盖上传/下载/冲突/删除/过滤/断点/鉴权/
-后台调度/MD5 校验/两种界面等 **94 个用例**。详见 [测试报告](docs/测试报告.md)。
+后台调度/MD5 校验/两种界面等 **98 个用例**。详见 [测试报告](docs/测试报告.md)。
 
 ## 项目结构
 
