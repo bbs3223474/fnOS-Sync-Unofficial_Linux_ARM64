@@ -172,7 +172,8 @@ if __name__ == "__main__":
         if source.exists():
             target = stage / "DEBIAN" / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(source), str(target))
+            # 维护脚本必须是 LF 换行：CRLF 会让内核把 "#!/bin/sh\\r" 当成解释器路径
+            target.write_bytes(source.read_bytes().replace(b"\\r\\n", b"\\n"))
             os.chmod(str(target), 0o755)
 
     # 8. 控制文件
