@@ -54,8 +54,8 @@ fnOS 的 WebDAV 不提供内容哈希（`getcontentmd5` / `checksums` 均返回 
 ```bash
 fnos-sync-unofficial config server --agent-url http://192.168.1.10:5123 --agent-token-stdin
 fnos-sync-unofficial task add --name 会议照片 --local ~/照片 \
-  --remote /团队文件-图片 \
-  --agent-root /vol1/@team/图片
+  --remote /团队文件-示例 \
+  --agent-root /vol1/1002/图片
 fnos-sync-unofficial task reset 会议照片    # 若之前已建立过“按大小”的基线，清除后重新精确比对
 fnos-sync-unofficial sync
 ```
@@ -66,8 +66,8 @@ fnos-sync-unofficial sync
 
 | 客户端任务字段 | 示例 |
 | --- | --- |
-| WebDAV 路径 | `/团队文件-图片` |
-| NAS端原始路径（磁盘） | `/vol1/@team/图片` |
+| WebDAV 路径 | `/团队文件-示例` |
+| NAS端原始路径（磁盘） | `/vol1/1002/图片` |
 
 两者指向同一目录；前者用于传输，后者用于校验服务定位文件。
 

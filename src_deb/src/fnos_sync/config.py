@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import crypto, desktop, util
+from . import crypto, desktop, schedule as sync_schedule, util
 
 CONFIG_VERSION = 1
 
@@ -64,6 +64,7 @@ def _default_task_dict() -> Dict[str, Any]:
         "min_size": 0,
         "max_size": 0,
         "agent_root": "",
+        "schedule": sync_schedule.default_rules(),
         "interval": 60,
         "enabled": True,
         "paused": False,
@@ -116,6 +117,7 @@ class Task:
     min_size: int = 0
     max_size: int = 0
     agent_root: str = ""
+    schedule: List[Dict[str, Any]] = field(default_factory=sync_schedule.default_rules)
     interval: int = 60
     enabled: bool = True
     paused: bool = False
@@ -158,6 +160,7 @@ class Task:
         task.local_path = os.path.expanduser(str(task.local_path or "")).strip()
         task.remote_path = util.normalize_remote(task.remote_path or "/")
         task.agent_root = str(task.agent_root or "").strip().rstrip("/")
+        task.schedule = sync_schedule.normalize(task.schedule)
         if not task.id:
             task.id = uuid.uuid4().hex[:12]
         if not task.name:
@@ -178,6 +181,7 @@ class Task:
             "min_size": self.min_size,
             "max_size": self.max_size,
             "agent_root": self.agent_root,
+            "schedule": [dict(item) for item in self.schedule],
             "interval": self.interval,
             "enabled": self.enabled,
             "paused": self.paused,
@@ -213,8 +217,7 @@ class Task:
             errors.append("同步模式无效")
         if self.conflict not in CONFLICTS:
             errors.append("冲突处理策略无效")
-        if self.interval < 5:
-            errors.append("同步间隔不能小于 5 秒")
+        errors.extend(sync_schedule.validate(self.schedule))
         if self.max_size and self.min_size > self.max_size:
             errors.append("文件大小下限不能大于上限")
         if self.agent_root and not self.agent_root.startswith("/"):

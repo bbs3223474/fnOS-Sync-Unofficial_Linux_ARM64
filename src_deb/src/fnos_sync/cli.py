@@ -24,7 +24,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
-from . import __version__, client as ipc, config as cfg, desktop, discover, util
+from . import __version__, client as ipc, config as cfg, desktop, discover, schedule as sync_schedule, util
 from .engine import SyncEngine
 from .store import StateStore
 
@@ -359,6 +359,7 @@ def _task_from_args(args) -> cfg.Task:
             "min_size": int(getattr(args, "min_size", 0) or 0) * 1024 * 1024,
             "max_size": int(getattr(args, "max_size", 0) or 0) * 1024 * 1024,
             "agent_root": getattr(args, "agent_root", "") or "",
+            "schedule": sync_schedule.normalize(getattr(args, "schedule", None) or []),
             "delete_propagation": not args.no_delete_propagation,
             "bandwidth_kbps": args.bandwidth or 0,
             "keep_versions": not args.no_versions,
@@ -429,6 +430,7 @@ def _run_once(args, task_id: str = "") -> int:
                 duration=round(result.duration, 3),
                 detail=result.to_dict(),
             )
+            store.schedule_reset(task.id)
     return 0 if failed == 0 else 1
 
 
@@ -690,7 +692,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--exclude-hidden", action="store_true", help="排除以 . 开头的隐藏文件与文件夹")
     p_add.add_argument("--min-size", type=int, default=0, help="仅同步不小于该大小的文件（MB）")
     p_add.add_argument("--max-size", type=int, default=0, help="仅同步不大于该大小的文件（MB）")
-    p_add.add_argument("--agent-root", default="", help="校验服务对应的 NAS 本地路径，如 /vol1/@team/照片")
+    p_add.add_argument("--agent-root", default="", help="校验服务对应的 NAS 本地路径，如 /vol1/1002/图片")
+    p_add.add_argument("--schedule", action="append", help="调度规则 空闲:间隔（分钟），可重复，如 5:60")
     p_add.add_argument("--bandwidth", type=int, default=0, help="限速（KB/s，0 表示不限）")
     p_add.add_argument("--no-delete-propagation", action="store_true", help="不把删除操作同步到另一侧")
     p_add.add_argument("--no-versions", action="store_true", help="不保留本地历史版本")

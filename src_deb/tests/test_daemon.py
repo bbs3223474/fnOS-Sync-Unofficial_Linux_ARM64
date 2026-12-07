@@ -47,7 +47,7 @@ class DaemonIntegrationTests(unittest.TestCase):
 
         # 避免守护进程启动时立即自动同步，测试里手动触发
         bootstrap = StateStore()
-        bootstrap.state_set(task.id, next_run=int(time.time()) + 3600)
+        bootstrap.state_set(task.id, next_run=int(time.time()) + 3600, last_run=1)
         bootstrap.close()
 
         self.daemon = SyncDaemon(util.config_file())

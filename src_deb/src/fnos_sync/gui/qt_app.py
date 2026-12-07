@@ -54,7 +54,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__, config as cfg, desktop, util
+from .. import __version__, config as cfg, desktop, schedule as sync_schedule, util
 from .api import Api, ApiError
 
 ACCENT = "#2F6FED"
@@ -371,6 +371,88 @@ def _elide_middle(text: str, limit: int = 38) -> str:
 
 
 # --------------------------------------------------------------------------
+# 调度规则编辑器
+# --------------------------------------------------------------------------
+class ScheduleEditor(QWidget):
+    """可增删的“空闲 X 分钟后每 Y 分钟”规则列表。"""
+
+    def __init__(self, rules=None, parent=None):
+        super().__init__(parent)
+        self._rows = []
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        hint = QLabel(
+            "本地空闲达到设定时长后，才按间隔检查远端；手动同步或本地变化会重新计时。"
+            "新增规则的空闲/间隔不能短于上一条，默认 5 分钟后每 60 分钟。"
+        )
+        hint.setObjectName("Muted")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("font-size: 11px;")
+        layout.addWidget(hint)
+        self._rows_layout = QVBoxLayout()
+        self._rows_layout.setSpacing(4)
+        layout.addLayout(self._rows_layout)
+        add_button = QPushButton("＋ 添加规则")
+        add_button.setObjectName("Small")
+        add_button.clicked.connect(self._add_from_button)
+        layout.addWidget(add_button, 0, Qt.AlignLeft)
+        for item in sync_schedule.normalize(rules or sync_schedule.default_rules()):
+            self._add_row(item["idle_minutes"], item["interval_minutes"])
+
+    def _add_row(self, idle: int = 5, interval: int = 60) -> None:
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        idle_spin = QSpinBox()
+        idle_spin.setRange(1, 7 * 24 * 60)
+        idle_spin.setSuffix(" 分钟")
+        idle_spin.setValue(int(idle))
+        interval_spin = QSpinBox()
+        interval_spin.setRange(1, 7 * 24 * 60)
+        interval_spin.setSuffix(" 分钟")
+        interval_spin.setValue(int(interval))
+        line.addWidget(QLabel("空闲"))
+        line.addWidget(idle_spin, 1)
+        line.addWidget(QLabel("后每"))
+        line.addWidget(interval_spin, 1)
+        line.addWidget(QLabel("同步一次"))
+        remove = QPushButton("删除")
+        remove.setObjectName("Small")
+        remove.clicked.connect(lambda _=False, widget=row: self._remove_row(widget))
+        line.addWidget(remove)
+        self._rows_layout.addWidget(row)
+        self._rows.append((row, idle_spin, interval_spin))
+
+    def _remove_row(self, row: QWidget) -> None:
+        if len(self._rows) <= 1:
+            return
+        for item in list(self._rows):
+            if item[0] is row:
+                self._rows.remove(item)
+                row.setParent(None)
+                row.deleteLater()
+                break
+
+    def _add_from_button(self) -> None:
+        if not self._rows:
+            self._add_row(5, 60)
+            return
+        _row, idle_spin, interval_spin = self._rows[-1]
+        self._add_row(idle_spin.value() + 5, interval_spin.value() + 30)
+
+    def rules(self):
+        return [
+            {"idle_minutes": idle.value(), "interval_minutes": interval.value()}
+            for _row, idle, interval in self._rows
+        ]
+
+    def validate(self):
+        return sync_schedule.validate(self.rules())
+
+
+# --------------------------------------------------------------------------
 # 任务编辑对话框
 # --------------------------------------------------------------------------
 class TaskDialog(QDialog):
@@ -378,15 +460,20 @@ class TaskDialog(QDialog):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setWindowTitle("编辑同步任务" if task else "新建同步任务")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(640)
         self._task = dict(task or {})
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignRight)
-        form.setSpacing(7)
+        tabs = QTabWidget()
+
+        # ---------------------------------------------------------------- 基本
+        basic = QWidget()
+        basic_form = QFormLayout(basic)
+        basic_form.setLabelAlignment(Qt.AlignRight)
+        basic_form.setContentsMargins(16, 14, 16, 10)
+        basic_form.setSpacing(9)
 
         self.name_edit = QLineEdit(self._task.get("name") or "")
         self.name_edit.setPlaceholderText("例如：工作文档")
-        form.addRow("任务名称", self.name_edit)
+        basic_form.addRow("任务名称", self.name_edit)
 
         self.local_edit = QLineEdit(self._task.get("local_path") or "")
         self.local_edit.setPlaceholderText("选择要同步的本地文件夹")
@@ -396,15 +483,15 @@ class TaskDialog(QDialog):
         local_row = QHBoxLayout()
         local_row.addWidget(self.local_edit, 1)
         local_row.addWidget(browse, 0)
-        form.addRow("本地文件夹", local_row)
+        basic_form.addRow("本地文件夹", local_row)
 
         self.remote_edit = QLineEdit(self._task.get("remote_path") or "/")
         self.remote_edit.setPlaceholderText("WebDAV 路径，例如 /我的文件/文档")
-        form.addRow("WebDAV 路径", self.remote_edit)
+        basic_form.addRow("WebDAV 路径", self.remote_edit)
 
         self.agent_root_edit = QLineEdit(self._task.get("agent_root") or "")
         self.agent_root_edit.setPlaceholderText("可选：NAS 端原始路径，如 /vol1/1002/图片")
-        form.addRow("NAS端原始路径", self.agent_root_edit)
+        basic_form.addRow("NAS端原始路径", self.agent_root_edit)
 
         self.mode_combo = QComboBox()
         for mode in cfg.MODES:
@@ -416,30 +503,63 @@ class TaskDialog(QDialog):
         self.mode_hint.setMinimumHeight(26)
         self.mode_hint.setStyleSheet("font-size:11px; padding:0 0 4px 0;")
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
-        form.addRow("同步模式", self.mode_combo)
-        form.addRow("", self.mode_hint)
+        basic_form.addRow("同步模式", self.mode_combo)
+        basic_form.addRow("", self.mode_hint)
+        basic_form.addRow("", QLabel(""))
+        tabs.addTab(basic, "基本")
+
+        # ---------------------------------------------------------------- 同步
+        sync = QWidget()
+        sync_form = QFormLayout(sync)
+        sync_form.setLabelAlignment(Qt.AlignRight)
+        sync_form.setContentsMargins(16, 14, 16, 10)
+        sync_form.setSpacing(9)
 
         self.conflict_combo = QComboBox()
         for conflict in cfg.CONFLICTS:
             self.conflict_combo.addItem(cfg.CONFLICT_LABELS[conflict], conflict)
         self._select(self.conflict_combo, self._task.get("conflict") or cfg.CONFLICT_NEWER)
-        form.addRow("冲突处理", self.conflict_combo)
+        sync_form.addRow("冲突处理", self.conflict_combo)
 
-        self.interval_spin = QSpinBox()
-        self.interval_spin.setRange(5, 86400)
-        self.interval_spin.setSuffix(" 秒")
-        self.interval_spin.setValue(int(self._task.get("interval") or 60))
-        form.addRow("远端检查间隔", self.interval_spin)
+        self.delete_check = QCheckBox("把一侧的删除操作同步到另一侧（镜像删除）")
+        self.delete_check.setChecked(
+            bool(self._task.get("delete_propagation", (self._task.get("mode") or cfg.MODE_TWO_WAY) == cfg.MODE_TWO_WAY))
+        )
+        sync_form.addRow("", self.delete_check)
+
+        self.version_check = QCheckBox("覆盖或删除本地文件前保留历史版本")
+        self.version_check.setChecked(bool(self._task.get("keep_versions", True)))
+        sync_form.addRow("", self.version_check)
+
+        self.bandwidth_spin = QSpinBox()
+        self.bandwidth_spin.setRange(0, 1048576)
+        self.bandwidth_spin.setSingleStep(128)
+        self.bandwidth_spin.setSuffix(" KB/s")
+        self.bandwidth_spin.setSpecialValueText("不限速")
+        self.bandwidth_spin.setValue(int(self._task.get("bandwidth_kbps") or 0))
+        sync_form.addRow("传输限速", self.bandwidth_spin)
+
+        self.enabled_check = QCheckBox("启用该任务")
+        self.enabled_check.setChecked(bool(self._task.get("enabled", True)))
+        sync_form.addRow("", self.enabled_check)
+        tabs.addTab(sync, "同步")
+
+        # ---------------------------------------------------------------- 过滤
+        filters = QWidget()
+        filter_form = QFormLayout(filters)
+        filter_form.setLabelAlignment(Qt.AlignRight)
+        filter_form.setContentsMargins(16, 14, 16, 10)
+        filter_form.setSpacing(9)
 
         self.excludes_edit = QPlainTextEdit()
         self.excludes_edit.setPlaceholderText("每行一条，例如：\n*.tmp\nnode_modules/\n项目缓存/")
-        self.excludes_edit.setFixedHeight(56)
+        self.excludes_edit.setFixedHeight(96)
         self.excludes_edit.setPlainText("\n".join(self._task.get("excludes") or []))
-        form.addRow("过滤规则", self.excludes_edit)
+        filter_form.addRow("过滤规则", self.excludes_edit)
 
         self.hidden_check = QCheckBox("排除隐藏文件与隐藏文件夹（以 . 开头）")
         self.hidden_check.setChecked(bool(self._task.get("exclude_hidden", False)))
-        form.addRow("", self.hidden_check)
+        filter_form.addRow("", self.hidden_check)
 
         size_row = QHBoxLayout()
         self.min_size_spin = QSpinBox()
@@ -461,29 +581,18 @@ class TaskDialog(QDialog):
         size_row.addSpacing(6)
         size_row.addWidget(caption_max)
         size_row.addWidget(self.max_size_spin, 1)
-        form.addRow("文件大小过滤", size_row)
+        filter_form.addRow("文件大小过滤", size_row)
+        filter_form.addRow("", QLabel(""))
+        tabs.addTab(filters, "过滤")
 
-        self.delete_check = QCheckBox("把一侧的删除操作同步到另一侧（镜像删除）")
-        self.delete_check.setChecked(
-            bool(self._task.get("delete_propagation", (self._task.get("mode") or cfg.MODE_TWO_WAY) == cfg.MODE_TWO_WAY))
-        )
-        form.addRow("", self.delete_check)
-
-        self.version_check = QCheckBox("覆盖或删除本地文件前保留历史版本")
-        self.version_check.setChecked(bool(self._task.get("keep_versions", True)))
-        form.addRow("", self.version_check)
-
-        self.bandwidth_spin = QSpinBox()
-        self.bandwidth_spin.setRange(0, 1048576)
-        self.bandwidth_spin.setSingleStep(128)
-        self.bandwidth_spin.setSuffix(" KB/s")
-        self.bandwidth_spin.setSpecialValueText("不限速")
-        self.bandwidth_spin.setValue(int(self._task.get("bandwidth_kbps") or 0))
-        form.addRow("传输限速", self.bandwidth_spin)
-
-        self.enabled_check = QCheckBox("启用该任务")
-        self.enabled_check.setChecked(bool(self._task.get("enabled", True)))
-        form.addRow("", self.enabled_check)
+        # ---------------------------------------------------------------- 调度
+        schedule_page = QWidget()
+        schedule_layout = QVBoxLayout(schedule_page)
+        schedule_layout.setContentsMargins(16, 14, 16, 10)
+        self.schedule_editor = ScheduleEditor(self._task.get("schedule"))
+        schedule_layout.addWidget(self.schedule_editor)
+        schedule_layout.addStretch(1)
+        tabs.addTab(schedule_page, "调度")
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setText("保存")
@@ -492,8 +601,8 @@ class TaskDialog(QDialog):
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 14, 18, 12)
-        layout.addLayout(form)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.addWidget(tabs)
         layout.addWidget(buttons)
 
     @staticmethod
@@ -528,7 +637,7 @@ class TaskDialog(QDialog):
             "agent_root": self.agent_root_edit.text().strip(),
             "mode": self.mode_combo.currentData(),
             "conflict": self.conflict_combo.currentData(),
-            "interval": self.interval_spin.value(),
+            "schedule": self.schedule_editor.rules(),
             "excludes": [line.strip() for line in self.excludes_edit.toPlainText().splitlines() if line.strip()],
             "exclude_hidden": self.hidden_check.isChecked(),
             "min_size": self.min_size_spin.value() * 1024 * 1024,
@@ -999,7 +1108,7 @@ class MainWindow(QMainWindow):
             ("remote", "WebDAV 路径"),
             ("mode", "同步模式"),
             ("conflict", "冲突处理"),
-            ("interval", "同步间隔"),
+            ("schedule", "调度规则"),
             ("last", "上次同步"),
             ("result", "最近结果"),
             ("excludes", "过滤规则"),
@@ -1267,7 +1376,7 @@ class MainWindow(QMainWindow):
         self.info_labels["remote"].setText(task.get("remote_path") or "—")
         self.info_labels["mode"].setText(task.get("mode_label") or "—")
         self.info_labels["conflict"].setText(task.get("conflict_label") or "—")
-        self.info_labels["interval"].setText("%d 秒" % int(task.get("interval") or 0))
+        self.info_labels["schedule"].setText(sync_schedule.format_rules(task.get("schedule")))
         self.info_labels["last"].setText(fmt_ts(task.get("last_run")))
         self.info_labels["result"].setText(status_text(task))
         excludes = task.get("excludes") or []

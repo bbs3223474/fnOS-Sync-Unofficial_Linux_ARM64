@@ -14,7 +14,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 from typing import Any, Dict, List, Optional
 
-from .. import __version__, config as cfg, desktop, util
+from .. import __version__, config as cfg, desktop, schedule as sync_schedule, util
 from .api import Api
 
 BG = "#F3F5FA"
@@ -256,13 +256,13 @@ class TkApp:
         self.detail_name.configure(text=task.get("name") or "")
         self.task_pause_btn.configure(text="继续同步" if task.get("paused") else "暂停同步")
         self.detail_info.configure(
-            text="本地：%s\nWebDAV：%s\n模式：%s    冲突：%s    间隔：%d 秒\n上次：%s    %s"
+            text="本地：%s\nWebDAV：%s\n模式：%s    冲突：%s\n调度：%s\n上次：%s    %s"
             % (
                 task.get("local_path") or "",
                 task.get("remote_path") or "",
                 task.get("mode_label") or "",
                 task.get("conflict_label") or "",
-                int(task.get("interval") or 0),
+                sync_schedule.format_rules(task.get("schedule")),
                 util.format_ts(task.get("last_run")),
                 _status_text(task),
             )
@@ -502,11 +502,10 @@ class TaskForm:
         self.conflict.current(cfg.CONFLICTS.index(task.get("conflict") or cfg.CONFLICT_NEWER))
         self.conflict.grid(row=4, column=1, columnspan=2, sticky="we", padx=(0, 14), pady=6)
 
-        label(5, "远端检查间隔(秒)")
-        self.interval = tk.Spinbox(self.window, from_=5, to=86400)
-        self.interval.delete(0, "end")
-        self.interval.insert(0, str(task.get("interval") or 60))
-        self.interval.grid(row=5, column=1, sticky="we", pady=6)
+        label(5, "调度规则")
+        self.schedule = tk.Text(self.window, height=3)
+        self.schedule.insert("1.0", "\n".join("%d:%d" % (x["idle_minutes"], x["interval_minutes"]) for x in sync_schedule.normalize(task.get("schedule"))))
+        self.schedule.grid(row=5, column=1, columnspan=2, sticky="we", padx=(0, 14), pady=6)
 
         label(6, "过滤规则")
         self.excludes = tk.Text(self.window, height=4)
@@ -562,7 +561,7 @@ class TaskForm:
             "remote_path": remote,
             "mode": cfg.MODES[self.mode.current()],
             "conflict": cfg.CONFLICTS[self.conflict.current()],
-            "interval": int(self.interval.get() or 60),
+            "schedule": sync_schedule.normalize([line.strip() for line in self.schedule.get("1.0", "end").splitlines() if line.strip()]),
             "excludes": [line.strip() for line in self.excludes.get("1.0", "end").splitlines() if line.strip()],
             "exclude_hidden": self.exclude_hidden.get(),
             "min_size": int(self._task.get("min_size") or 0),

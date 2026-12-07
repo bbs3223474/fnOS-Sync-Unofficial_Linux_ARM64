@@ -21,7 +21,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import __version__, config as cfg, desktop, util
+from . import __version__, config as cfg, desktop, schedule as sync_schedule, util
 from .engine import SyncEngine, SyncResult
 from .store import StateStore
 
@@ -100,7 +100,6 @@ class SyncDaemon:
         self._last_probe = 0.0
         self._local_sig: Dict[str, str] = {}
         self._local_checked: Dict[str, float] = {}
-        self._idle_level: Dict[str, int] = {}
 
     # ------------------------------------------------------------------ 生命周期
     def _stat_mtime(self) -> float:
@@ -247,7 +246,6 @@ class SyncDaemon:
                 if future is not None and not future.done():
                     continue
             state = states.get(task.id, {})
-            next_run = float(state.get("next_run") or 0)
             interval = max(5, int(self.config.general.local_check_interval))
             if now - self._local_checked.get(task.id, 0) < interval:
                 continue
@@ -257,10 +255,23 @@ class SyncDaemon:
             self._local_sig[task.id] = signature
             local_changed = previous is not None and signature != previous
             if local_changed:
-                self.log.info("检测到任务「%s」本地有变化，立即同步", task.name)
-            if not local_changed and next_run and now < next_run:
+                self.log.info("检测到任务「%s」本地有变化，立即同步并重新计时", task.name)
+                self.store.schedule_reset(task.id, int(now))
+                self.launch(task, manual=False)
                 continue
-            self.launch(task, manual=False)
+
+            last_activity, auto_synced = self.store.schedule_get(task.id)
+            if not last_activity:
+                # 首次观察：开始计时；从未运行过的任务先跑一次初始同步
+                self.store.schedule_reset(task.id, int(now))
+                if not state.get("last_run"):
+                    self.launch(task, manual=False)
+                continue
+            _rule, expected = sync_schedule.expected_count(task.schedule, now - last_activity)
+            if expected > auto_synced:
+                if self.launch(task, manual=False):
+                    self.store.schedule_set_auto(task.id, expected)
+                    self.log.info("任务「%s」空闲调度触发（第 %d 次自动检查）", task.name, expected)
 
     def _server_ready(self, task: cfg.Task) -> bool:
         return self.config.server.configured and bool(self.config.server.username)
@@ -335,14 +346,7 @@ class SyncDaemon:
         self.log.info("开始同步任务「%s」(%s)", task.name, task.mode_label)
         result = engine.sync_task(task)
         now = int(time.time())
-        level = self._idle_level.get(task.id, 0)
-        if result.changed:
-            level = 0
-        else:
-            level = min(5, level + 1)
-        self._idle_level[task.id] = level
-        base = max(300, int(task.interval))
-        next_run = now + min(3600, base * (2 ** level))
+        next_run = 0
         self.store.state_set(
             task.id,
             last_run=now,
@@ -390,6 +394,8 @@ class SyncDaemon:
         tasks = []
         for task in self.config.tasks:
             state = states.get(task.id, {})
+            last_activity, auto_synced = self.store.schedule_get(task.id)
+            next_due = sync_schedule.next_due_at(task.schedule, last_activity, auto_synced, time.time())
             tasks.append(
                 {
                     "id": task.id,
@@ -403,6 +409,10 @@ class SyncDaemon:
                     "enabled": task.enabled,
                     "paused": task.paused,
                     "interval": task.interval,
+                    "schedule": [dict(item) for item in task.schedule],
+                    "last_activity": last_activity,
+                    "auto_synced": auto_synced,
+                    "next_due": int(next_due or 0),
                     "delete_propagation": task.delete_propagation,
                     "excludes": task.excludes,
                     "exclude_hidden": task.exclude_hidden,
@@ -501,6 +511,7 @@ class SyncDaemon:
         launched = []
         for task in [t for t in targets if t is not None]:
             if self.launch(task, manual=True):
+                self.store.schedule_reset(task.id)
                 launched.append(task.id)
         if not launched:
             raise DaemonError("没有可执行的任务（可能正在同步中）")
@@ -543,6 +554,7 @@ class SyncDaemon:
 
     def _cmd_task_clear_state(self, id: str = "", **_: Any) -> Dict[str, Any]:
         self.store.baseline_clear(id)
+        self.store.schedule_reset(id)
         return {"cleared": id}
 
     def _cmd_pause(self, **_: Any) -> Dict[str, Any]:

@@ -92,6 +92,13 @@ CREATE TABLE IF NOT EXISTS local_hashes (
     updated  INTEGER DEFAULT 0,
     PRIMARY KEY (task_id, path)
 );
+
+CREATE TABLE IF NOT EXISTS task_schedule (
+    task_id       TEXT PRIMARY KEY,
+    last_activity INTEGER DEFAULT 0,
+    auto_synced   INTEGER DEFAULT 0,
+    updated       INTEGER DEFAULT 0
+);
 """
 
 
@@ -320,6 +327,43 @@ class StateStore:
             (task_id, path, int(size), int(mtime_ns), md5, int(time.time())),
         )
 
+    # ---------------------------------------------------------------- 调度
+    def schedule_get(self, task_id: str) -> Tuple[int, int]:
+        rows = self._query(
+            "SELECT last_activity, auto_synced FROM task_schedule WHERE task_id=?", (task_id,)
+        )
+        if not rows:
+            return 0, 0
+        return int(rows[0]["last_activity"] or 0), int(rows[0]["auto_synced"] or 0)
+
+    def schedule_reset(self, task_id: str, timestamp: Optional[int] = None) -> None:
+        now = int(timestamp if timestamp is not None else time.time())
+        self._execute(
+            "INSERT INTO task_schedule(task_id,last_activity,auto_synced,updated) VALUES(?,?,0,?) "
+            "ON CONFLICT(task_id) DO UPDATE SET last_activity=excluded.last_activity,"
+            " auto_synced=0, updated=excluded.updated",
+            (task_id, now, now),
+        )
+
+    def schedule_mark_auto(self, task_id: str) -> None:
+        self._execute(
+            "INSERT INTO task_schedule(task_id,last_activity,auto_synced,updated) VALUES(?,?,?,?) "
+            "ON CONFLICT(task_id) DO UPDATE SET auto_synced=auto_synced+1, updated=excluded.updated",
+            (task_id, int(time.time()), 1, int(time.time())),
+        )
+
+    def schedule_set_auto(self, task_id: str, value: int) -> None:
+        """把自动同步计数推进到指定值（用于长时间空闲后避免连续补跑）。"""
+        now = int(time.time())
+        self._execute(
+            "INSERT INTO task_schedule(task_id,last_activity,auto_synced,updated) VALUES(?,?,?,?) "
+            "ON CONFLICT(task_id) DO UPDATE SET auto_synced=excluded.auto_synced, updated=excluded.updated",
+            (task_id, now, max(0, int(value)), now),
+        )
+
+    def forget_schedule(self, task_id: str) -> None:
+        self._execute("DELETE FROM task_schedule WHERE task_id=?", (task_id,))
+
     # ---------------------------------------------------------------- 冲突
     def conflict_add(
         self,
@@ -368,6 +412,7 @@ class StateStore:
         with self._lock:
             self._conn.execute("DELETE FROM baseline WHERE task_id=?", (task_id,))
             self._conn.execute("DELETE FROM task_state WHERE task_id=?", (task_id,))
+            self._conn.execute("DELETE FROM task_schedule WHERE task_id=?", (task_id,))
             self._conn.commit()
 
     def stats(self) -> Dict[str, Any]:
