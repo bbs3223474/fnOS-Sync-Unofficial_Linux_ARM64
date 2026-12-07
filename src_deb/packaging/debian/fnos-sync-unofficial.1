@@ -1,0 +1,69 @@
+.TH FNOS-SYNC 1 "2026-12-07" "fnos-sync-unofficial 1.0.1" "用户手册"
+.SH 名称
+fnos-sync-unofficial \- 与飞牛 fnOS NAS 保持文件同步的命令行工具
+.SH 概要
+.B fnos-sync-unofficial
+[\fB\-\-json\fR] \fI命令\fR [\fI参数\fR]
+.SH 描述
+.B fnos-sync-unofficial
+通过 fnOS 自带 WebDAV 服务在银河麒麟 / 统信 UOS（ARM64）与 NAS 之间同步文件，
+支持双向、仅上传、仅下载三种模式，并提供冲突处理、过滤规则、历史版本与后台调度。
+.PP
+图形界面请运行
+.B fnos-sync-unofficial-gui
+或从开始菜单启动「飞牛同步」。
+.SH 命令
+.TP
+.B daemon [\-\-foreground] [\-\-stop]
+启动或停止后台同步服务。
+.TP
+.B status
+查看后台服务、NAS 连接与任务状态。
+.TP
+.B task list|add|remove|enable|disable|run|cancel|show
+管理同步任务。
+.TP
+.B sync [任务] [\-\-dry-run]
+立即执行一次同步；\fB\-\-dry-run\fR 只显示将要执行的操作。
+.TP
+.B config show|server|general
+查看或修改 NAS 地址、账号与通用设置。
+.TP
+.B discover
+扫描局域网内开启了 WebDAV 的 fnOS 设备。
+.TP
+.B conflicts list|resolve
+查看与处理冲突记录。
+.TP
+.B history
+查看同步历史。
+.TP
+.B logs [\-n 行数] [\-f]
+查看日志或持续跟踪。
+.TP
+.B doctor
+环境与连接自检。
+.SH 示例
+.PP
+.nf
+fnos-sync-unofficial config server \-\-url http://192.168.1.10:5005 \-\-username alice \-\-password-stdin
+fnos-sync-unofficial task add \-\-name 文档 \-\-local ~/Documents \-\-remote /我的文件/文档 \-\-mode two-way
+fnos-sync-unofficial daemon
+fnos-sync-unofficial sync 文档 \-\-dry-run
+.fi
+.SH 文件
+.TP
+.I ~/.config/fnos-sync-unofficial/config.json
+服务器与任务配置（权限 0600，密码加密保存）。
+.TP
+.I ~/.local/share/fnos-sync-unofficial/state.db
+同步基线与历史记录。
+.TP
+.I ~/.local/share/fnos-sync-unofficial/logs/fnos-sync-unofficial.log
+运行日志。
+.TP
+.I ~/.local/share/fnos-sync-unofficial/versions/
+本地历史版本。
+.SH 参见
+.BR fnos-sync-unofficial-gui (1),
+.BR systemctl (1)

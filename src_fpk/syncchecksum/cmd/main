@@ -1,0 +1,71 @@
+#!/bin/bash
+# 飞牛同步校验服务：启动/停止/状态
+set -u
+
+APP="${TRIM_APPDEST}/agent/agent.py"
+LOG="${TRIM_PKGVAR}/agent.log"
+PY="/var/apps/python312/target/bin/python3"
+[ -x "${PY}" ] || PY="$(command -v python3)"
+ROOTS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
+if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
+    ROOTS="${ROOTS:+${ROOTS}:}${TRIM_DATA_SHARE_PATHS}"
+fi
+
+RUN=""
+if [ "$(id -u)" = "0" ] && [ -n "${TRIM_USERNAME:-}" ]; then
+    RUN="runuser -u ${TRIM_USERNAME} --"
+fi
+
+running() {
+    pgrep -f "${APP}" >/dev/null 2>&1
+}
+
+start_process() {
+    if running; then
+        return 0
+    fi
+    if [ ! -x "${PY}" ]; then
+        echo "未找到 Python 运行时，请在应用中心安装 python312 依赖。" > "${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+    if [ ! -f "${TRIM_PKGETC}/config.json" ]; then
+        echo "缺少访问令牌配置，请在应用设置中重新保存。" > "${TRIM_TEMP_LOGFILE}"
+        return 1
+    fi
+    mkdir -p "${TRIM_PKGVAR}"
+    chown -R "${TRIM_UID}:${TRIM_GID}" "${TRIM_PKGVAR}" 2>/dev/null || true
+    echo "$(date '+%F %T') starting agent, roots=${ROOTS}" >> "${LOG}"
+    ${RUN} "${PY}" "${APP}" \
+        --config "${TRIM_PKGETC}/config.json" \
+        --data "${TRIM_PKGVAR}" \
+        --port "${TRIM_SERVICE_PORT:-5123}" \
+        --roots "${ROOTS}" >> "${LOG}" 2>&1 &
+    sleep 1
+    if running; then
+        return 0
+    fi
+    echo "校验服务启动失败，请查看应用日志。" > "${TRIM_TEMP_LOGFILE}"
+    return 1
+}
+
+stop_process() {
+    pkill -TERM -f "${APP}" >/dev/null 2>&1 || true
+    local count=0
+    while running && [ ${count} -lt 10 ]; do
+        sleep 1
+        count=$((count + 1))
+    done
+    if running; then
+        pkill -KILL -f "${APP}" >/dev/null 2>&1 || true
+    fi
+    return 0
+}
+
+case "${1:-}" in
+    start) start_process ;;
+    stop) stop_process ;;
+    status)
+        if running; then exit 0; else exit 3; fi
+        ;;
+    *) exit 1 ;;
+esac

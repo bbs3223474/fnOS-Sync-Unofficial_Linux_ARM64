@@ -1,0 +1,19 @@
+[Unit]
+Description=飞牛同步后台服务 (fnOS Sync)
+Documentation=man:fnos-sync-unofficial(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/fnos-sync-unofficial daemon --foreground
+Restart=on-failure
+RestartSec=5
+# 同步需要读写用户自己的任意目录，因此不做 ProtectHome/ProtectSystem 限制；
+# 仅保留最小化的其他加固项。
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

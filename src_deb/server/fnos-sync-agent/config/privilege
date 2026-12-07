@@ -1,0 +1,8 @@
+{
+    "defaults":
+    {
+        "run-as": "package"
+    },
+    "username": "fnos_sync_agent",
+    "groupname": "fnos_sync_agent"
+}

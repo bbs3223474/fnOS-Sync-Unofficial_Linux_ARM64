@@ -1,0 +1,25 @@
+#!/bin/bash
+# 配置变更：令牌非空则更新，然后重启服务
+set -e
+TOKEN="${wizard_token:-}"
+if [ -n "${TOKEN}" ]; then
+    PY="/var/apps/python312/target/bin/python3"
+    [ -x "${PY}" ] || PY="$(command -v python3)"
+    TOKEN="${TOKEN}" CFG="${TRIM_PKGETC}/config.json" MSG="${TRIM_TEMP_LOGFILE}" "${PY}" - <<'PY'
+import json, os, re, sys
+
+token = os.environ.get("TOKEN", "")
+if not re.fullmatch(r"[\x21-\x7e]{8,64}", token):
+    open(os.environ["MSG"], "w", encoding="utf-8").write(
+        "访问令牌需为 8-64 位可见字符（不含空格），可使用字母、数字和常见符号。"
+    )
+    sys.exit(1)
+with open(os.environ["CFG"], "w", encoding="utf-8") as handle:
+    json.dump({"token": token}, handle)
+PY
+    chmod 600 "${TRIM_PKGETC}/config.json"
+    chown "${TRIM_UID}:${TRIM_GID}" "${TRIM_PKGETC}/config.json" 2>/dev/null || true
+fi
+"${TRIM_APPDEST}/cmd/main" stop >/dev/null 2>&1 || true
+"${TRIM_APPDEST}/cmd/main" start >/dev/null 2>&1 || true
+exit 0

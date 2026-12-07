@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=飞牛同步（非官方）
+Name[en_US]=fnOS Sync (Unofficial)
+GenericName=文件同步
+GenericName[en_US]=File Sync
+Comment=与飞牛 fnOS NAS 双向同步文件
+Comment[en_US]=Keep files in sync with fnOS NAS
+Exec=fnos-sync-unofficial-gui
+TryExec=fnos-sync-unofficial-gui
+Icon=fnos-sync-unofficial
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=fnos;nas;sync;flyniu;飞牛;同步;备份;
+StartupNotify=true
+StartupWMClass=fnos-sync-unofficial
+X-Deepin-Vendor=user-custom

@@ -1,0 +1,5 @@
+#!/bin/bash
+# 停止服务；卸载时保留数据目录（哈希缓存）
+set -u
+"${TRIM_APPDEST:-/var/apps/fnos-sync-agent}/cmd/main" stop >/dev/null 2>&1 || true
+exit 0
