@@ -1,5 +1,5 @@
 appname      = syncchecksum
-version      = 1.0.5
+version      = 1.0.6
 display_name = WebDAV同步校验服务端
 desc         = 为专门的国产系统客户端提供远端 MD5 校验，避免重复下载；安装后请在应用设置中授权需要校验的目录。
 platform     = all
@@ -10,4 +10,4 @@ os_min_version = 1.2.0
 service_port = 5123
 ctl_stop     = true
 disable_authorization_path = false
-changelog    = 首个版本：后台 MD5 索引、HTTP 校验接口、按 mtime/size 增量缓存。
+changelog    = 1.0.6：支持在安装/应用设置中修改服务端口（默认 5123）；1.0.5：按需扫描与按 mtime/size 增量缓存。

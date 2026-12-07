@@ -1,21 +1,32 @@
 #!/bin/bash
-# 安装完成后写入访问令牌（仅保留在应用配置目录，权限 600）
+# 安装完成后写入访问令牌与端口（配置文件权限 600）
 set -e
 TOKEN="${wizard_token:-}"
+PORT="${wizard_port:-5123}"
 mkdir -p "${TRIM_PKGETC}"
 PY="/var/apps/python312/target/bin/python3"
 [ -x "${PY}" ] || PY="$(command -v python3)"
-TOKEN="${TOKEN}" CFG="${TRIM_PKGETC}/config.json" MSG="${TRIM_TEMP_LOGFILE}" "${PY}" - <<'PY'
+TOKEN="${TOKEN}" PORT="${PORT}" CFG="${TRIM_PKGETC}/config.json" MSG="${TRIM_TEMP_LOGFILE}" "${PY}" - <<'PY'
 import json, os, re, sys
 
 token = os.environ.get("TOKEN", "")
+port_raw = os.environ.get("PORT", "5123")
 if not re.fullmatch(r"[\x21-\x7e]{8,64}", token):
     open(os.environ["MSG"], "w", encoding="utf-8").write(
         "访问令牌需为 8-64 位可见字符（不含空格），可使用字母、数字和常见符号。"
     )
     sys.exit(1)
+try:
+    port = int(port_raw)
+except ValueError:
+    port = 0
+if not (1024 <= port <= 65535):
+    open(os.environ["MSG"], "w", encoding="utf-8").write(
+        "服务端口需为 1024-65535 之间的整数，默认 5123。"
+    )
+    sys.exit(1)
 with open(os.environ["CFG"], "w", encoding="utf-8") as handle:
-    json.dump({"token": token}, handle)
+    json.dump({"token": token, "port": port}, handle)
 PY
 chmod 600 "${TRIM_PKGETC}/config.json"
 chown "${TRIM_UID}:${TRIM_GID}" "${TRIM_PKGETC}/config.json" 2>/dev/null || true

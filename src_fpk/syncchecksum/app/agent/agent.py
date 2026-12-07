@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.0.5"
+VERSION = "1.0.6"
 CHUNK = 1024 * 1024
 
 
@@ -178,7 +178,7 @@ class Scanner(threading.Thread):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "fnos-sync-agent/" + VERSION
+    server_version = "syncchecksum/" + VERSION
 
     def log_message(self, fmt, *args) -> None:  # 精简访问日志
         return
@@ -233,7 +233,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/v1/ping":
             self._json(200, {
-                "app": "fnos-sync-agent",
+                "app": "syncchecksum",
                 "version": VERSION,
                 "roots": self.server.roots,
                 "scan": self.server.scanner.state,
@@ -286,7 +286,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--data", required=True)
-    parser.add_argument("--port", type=int, default=5123)
+    parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--roots", default="")
     parser.add_argument("--interval", type=int, default=600)
     parser.add_argument("--throttle", type=float, default=0.0)
@@ -302,6 +302,14 @@ def main() -> int:
     if len(token) < 8:
         log("token missing or too short")
         return 1
+    try:
+        configured_port = int(config.get("port") or 0)
+    except (TypeError, ValueError):
+        configured_port = 0
+    port = int(args.port or configured_port or 5123)
+    if not (1024 <= port <= 65535):
+        log("invalid port: %s (expected 1024-65535)" % port)
+        return 1
     roots = [p for p in str(args.roots or "").split(":") if p]
     if not roots:
         roots = [str(p) for p in (config.get("roots") or []) if p]
@@ -313,7 +321,7 @@ def main() -> int:
 
     cache = Cache(Path(args.data))
     scanner = Scanner(cache, roots, args.interval, args.throttle)
-    server = ThreadingHTTPServer(("0.0.0.0", args.port), Handler)
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     server.daemon_threads = True
     server.token = token
     server.roots = roots
@@ -328,7 +336,7 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    log("listening on 0.0.0.0:%d, roots=%s" % (args.port, roots))
+    log("listening on 0.0.0.0:%d, roots=%s" % (port, roots))
     try:
         server.serve_forever()
     finally:
