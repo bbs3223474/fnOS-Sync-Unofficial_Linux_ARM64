@@ -24,7 +24,11 @@
 
 ## 详细Readme和使用教程
 
-详见[README.md](src_deb/README.md)和[使用手册](src_deb/docs/使用手册.md)
+详见[README.md](src_deb/README.md)和[使用手册](src_deb/docs/使用手册.md)。
+
+## 源码
+
+详见[src_deb](src_deb)或[src_fpk](src_fpk)。
 
 ## 客户端截图
 
